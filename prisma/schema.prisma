@@ -4,6 +4,7 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+  schemas  = ["task_management"]
 }
 
 enum TaskStatus {
@@ -12,6 +13,7 @@ enum TaskStatus {
   completed
 
   @@map("task_status")
+  @@schema("task_management")
 }
 
 model Task {
@@ -25,4 +27,5 @@ model Task {
 
   @@index([status], map: "idx_tasks_status")
   @@map("tasks")
+  @@schema("task_management")
 }

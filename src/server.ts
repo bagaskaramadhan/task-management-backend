@@ -1,19 +1,20 @@
-import express, { Request, Response } from "express";
+import express from "express";
 import cors from "cors";
-import dotenv from "dotenv";
-
-dotenv.config();
+import { env } from "./config/env";
+import apiRoutes from "./routes";
+import { errorHandler } from "./middlewares/error.middleware";
 
 const app = express();
-const PORT = process.env.PORT || 3000;
 
 app.use(cors());
 app.use(express.json());
 
-app.get("/health", (req: Request, res: Response) => {
-  res.json({ status: "ok", timestamp: new Date().toISOString() });
-});
+// API Routes
+app.use("/api", apiRoutes);
 
-app.listen(PORT, () => {
-  console.log(`Server running on http://localhost:${PORT}`);
+// Centralized Error Handler
+app.use(errorHandler);
+
+app.listen(env.port, () => {
+  console.log(`Server running on http://localhost:${env.port}`);
 });
