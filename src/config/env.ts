@@ -19,6 +19,7 @@ const databaseUrl = `postgresql://${dbUser}:${dbPassword}@${dbHost}:${dbPort}/${
 
 export const env = {
   port: Number(process.env.PORT) || 3000,
+  nodeEnv: process.env.NODE_ENV || 'development',
   db: {
     host: dbHost,
     port: Number(dbPort),
@@ -26,6 +27,12 @@ export const env = {
     password: requireEnv('DB_PASSWORD'),
     name: dbName,
     schema: dbSchema,
+  },
+  jwt: {
+    secret: requireEnv('JWT_SECRET'),
+    expiresIn: process.env.JWT_EXPIRES_IN || '15m',
+    refreshSecret: process.env.REFRESH_TOKEN_SECRET || requireEnv('JWT_SECRET'),
+    refreshExpiresIn: process.env.REFRESH_TOKEN_EXPIRES_IN || '7d',
   },
   databaseUrl,
 } as const;

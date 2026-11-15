@@ -1,12 +1,16 @@
 import { prisma } from "../lib/prisma";
 
-export async function getAllTasks() {
+export async function getAllTasks(userId: string) {
   const result = await prisma.task.findMany({
+    where: {
+      userId: userId
+    },
     select: {
       title: true,
       description: true,
       status: true,
       deadline: true,
+      userId: true,
     },
     orderBy: {
       deadline: "asc",
@@ -24,6 +28,7 @@ export async function getTaskById(id: string) {
       description: true,
       status: true,
       deadline: true,
+      userId: true,
     },
   });
   return task;
@@ -33,7 +38,8 @@ export async function createTask(
   title: string,
   description: string | null | undefined,
   status: string = "01",
-  deadline?: string | Date | null
+  deadline?: string | Date | null,
+  userId?: string
 ) {
   const parsedDeadline = deadline ? new Date(deadline) : null;
 
@@ -43,6 +49,7 @@ export async function createTask(
       description,
       status,
       deadline: parsedDeadline,
+      userId,
     },
   });
   return create;

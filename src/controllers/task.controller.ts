@@ -1,10 +1,16 @@
-import { Request, Response, NextFunction } from "express";
+import { Response, NextFunction } from "express";
 import * as taskService from "../services/task.service";
-import { NotFoundError, BadRequestError } from "../utils/app-error";
+import { NotFoundError, BadRequestError, UnauthorizedError } from "../utils/app-error";
+import { AuthenticatedRequest } from "../middlewares/auth.middleware";
 
-export async function getTasks(req: Request, res: Response, next: NextFunction) {
+export async function getTasks(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   try {
-    const tasks = await taskService.getAllTasks();
+    const userId = req.user?.userId;
+    if (!userId) {
+      throw new UnauthorizedError("User belum terautentikasi");
+    }
+
+    const tasks = await taskService.getAllTasks(userId);
     res.status(200).json({
       success: true,
       message: "Berhasil mengambil data task",
@@ -15,14 +21,22 @@ export async function getTasks(req: Request, res: Response, next: NextFunction) 
   }
 }
 
-export async function getTaskById(req: Request<{ id: string }>, res: Response, next: NextFunction) {
+export async function getTaskById(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   try {
-    const { id } = req.params;
+    const id = req.params.id as string;
+    const userId = req.user?.userId;
+    if (!userId) {
+      throw new UnauthorizedError("User belum terautentikasi");
+    }
 
     const task = await taskService.getTaskById(id);
 
     if (!task) {
       throw new NotFoundError(`Task dengan id '${id}' tidak ditemukan`);
+    }
+
+    if (task.userId !== userId) {
+      throw new UnauthorizedError("Akses ditolak. Anda tidak memiliki izin untuk mengakses task ini");
     }
 
     res.status(200).json({
@@ -35,9 +49,13 @@ export async function getTaskById(req: Request<{ id: string }>, res: Response, n
   }
 }
 
-export async function createTask(req: Request, res: Response, next: NextFunction) {
+export async function createTask(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   try {
     const { title, description, deadline, status = "01" } = req.body;
+    const userId = req.user?.userId;
+    if (!userId) {
+      throw new UnauthorizedError("User belum terautentikasi");
+    }
 
     if (!title || typeof title !== "string" || !title.trim()) {
       throw new BadRequestError("Title wajib diisi");
@@ -47,7 +65,7 @@ export async function createTask(req: Request, res: Response, next: NextFunction
       throw new BadRequestError("Format deadline tidak valid. Gunakan format YYYY-MM-DD");
     }
 
-    await taskService.createTask(title.trim(), description, status, deadline);
+    await taskService.createTask(title.trim(), description, status, deadline, userId);
     res.status(201).json({
       success: true,
       message: "Berhasil membuat task baru",
@@ -57,17 +75,27 @@ export async function createTask(req: Request, res: Response, next: NextFunction
   }
 }
 
-export async function updateTask(req: Request<{ id: string }>, res: Response, next: NextFunction) {
+export async function updateTask(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   try {
-    const { id } = req.params;
+    const id = req.params.id as string;
+    const userId = req.user?.userId;
+    if (!userId) {
+      throw new UnauthorizedError("User belum terautentikasi");
+    }
+
     const existingTask = await taskService.getTaskById(id);
-    const { title, description, status, deadline } = req.body;
 
     if (!existingTask) {
       throw new NotFoundError(`Task dengan id '${id}' tidak ditemukan`);
     }
 
+    if (existingTask.userId !== userId) {
+      throw new UnauthorizedError("Akses ditolak. Anda tidak memiliki izin untuk mengedit task ini");
+    }
+
+    const { title, description, status, deadline } = req.body;
     await taskService.updateTask(id, title, description, status, deadline);
+
     res.status(200).json({
       success: true,
       message: "Berhasil mengupdate task",
@@ -77,13 +105,22 @@ export async function updateTask(req: Request<{ id: string }>, res: Response, ne
   }
 }
 
-export async function deleteTaskById(req: Request<{ id: string }>, res: Response, next: NextFunction) {
+export async function deleteTaskById(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   try {
-    const { id } = req.params;
+    const id = req.params.id as string;
+    const userId = req.user?.userId;
+    if (!userId) {
+      throw new UnauthorizedError("User belum terautentikasi");
+    }
+
     const existingTask = await taskService.getTaskById(id);
 
     if (!existingTask) {
       throw new NotFoundError(`Task dengan id '${id}' tidak ditemukan`);
+    }
+
+    if (existingTask.userId !== userId) {
+      throw new UnauthorizedError("Akses ditolak. Anda tidak memiliki izin untuk menghapus task ini");
     }
 
     await taskService.deleteTaskById(id);
