@@ -9,7 +9,7 @@ export async function getAllTasks() {
       deadline: true,
     },
     orderBy: {
-      deadline: "desc",
+      deadline: "asc",
     },
   });
   return result;
@@ -27,4 +27,44 @@ export async function getTaskById(id: string) {
     },
   });
   return task;
+}
+
+export async function createTask(
+  title: string,
+  description: string | null | undefined,
+  status: string = "01",
+  deadline?: string | Date | null
+) {
+  const parsedDeadline = deadline ? new Date(deadline) : null;
+
+  const create = await prisma.task.create({
+    data: {
+      title,
+      description,
+      status,
+      deadline: parsedDeadline,
+    },
+  });
+  return create;
+}
+
+export async function updateTask(id: string, title: string, description: string | null | undefined, status: string, deadline?: string | Date | null) {
+  const parsedDeadline = deadline ? new Date(deadline) : null;
+
+  const update = await prisma.task.update({
+    where: { id },
+    data: {
+      title,
+      description,
+      status,
+      deadline: parsedDeadline,
+    },
+  });
+  return update;
+}
+
+export async function deleteTaskById(id: string) {
+  return await prisma.task.delete({
+    where: { id },
+  });
 }

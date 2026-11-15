@@ -7,23 +7,14 @@ datasource db {
   schemas  = ["task_management"]
 }
 
-enum TaskStatus {
-  pending
-  in_progress
-  completed
-
-  @@map("task_status")
-  @@schema("task_management")
-}
-
 model Task {
-  id          String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  title       String     @db.VarChar(255)
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title       String    @db.VarChar(255)
   description String?
-  status      TaskStatus @default(pending)
-  deadline    DateTime?  @db.Timestamptz(6)
-  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  status      String?   @default("pending") @db.VarChar(10)
+  deadline    DateTime? @db.Date
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@index([status], map: "idx_tasks_status")
   @@map("tasks")
