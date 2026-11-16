@@ -2,6 +2,7 @@ import { Response, NextFunction } from "express";
 import * as taskService from "../services/task.service";
 import { NotFoundError, BadRequestError, UnauthorizedError } from "../utils/app-error";
 import { AuthenticatedRequest } from "../middlewares/auth.middleware";
+import { getTaskMemberByUserId } from "../services/taskMember.service";
 
 export async function getTasks(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   try {
@@ -25,17 +26,17 @@ export async function getTaskById(req: AuthenticatedRequest, res: Response, next
   try {
     const id = req.params.id as string;
     const userId = req.user?.userId;
-    if (!userId) {
-      throw new UnauthorizedError("User belum terautentikasi");
-    }
-
+    const userIdTask = await getTaskMemberByUserId(id, userId as string);
     const task = await taskService.getTaskById(id);
-
     if (!task) {
       throw new NotFoundError(`Task dengan id '${id}' tidak ditemukan`);
     }
 
-    if (task.createdBy !== userId) {
+    if (!userId) {
+      throw new UnauthorizedError("User belum terautentikasi");
+    }
+    
+    if (!userIdTask) {
       throw new UnauthorizedError("Akses ditolak. Anda tidak memiliki izin untuk mengakses task ini");
     }
 
@@ -51,7 +52,7 @@ export async function getTaskById(req: AuthenticatedRequest, res: Response, next
 
 export async function createTask(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   try {
-    const { title, description, deadline, status = "01" } = req.body;
+    const { title, description, deadline, status = "01", members } = req.body;
     const userId = req.user?.userId;
     if (!userId) {
       throw new UnauthorizedError("User belum terautentikasi");
@@ -65,7 +66,7 @@ export async function createTask(req: AuthenticatedRequest, res: Response, next:
       throw new BadRequestError("Format deadline tidak valid. Gunakan format YYYY-MM-DD");
     }
 
-    await taskService.createTask(title.trim(), description, status, deadline, userId);
+    await taskService.createTask(title.trim(), description, status, deadline, userId, members);
     res.status(201).json({
       success: true,
       message: "Berhasil membuat task baru",

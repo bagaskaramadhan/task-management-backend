@@ -1,10 +1,19 @@
 import { prisma } from "../lib/prisma";
+import { findUserByEmail } from "./user.service";
 
 export async function getAllTasks(createdBy: string) {
   const result = await prisma.task.findMany({
   where: {
-    createdBy: createdBy,
-  },
+    OR: [
+      { createdBy: createdBy },
+      { members: {
+        some: {
+          userId: createdBy,
+        },
+      },
+    },
+  ],
+},
   select: {
     id: true,
     title: true,
@@ -12,6 +21,17 @@ export async function getAllTasks(createdBy: string) {
     status: true,
     deadline: true,
     createdBy: true,
+    members: {
+      select: {
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          }
+        }
+      }
+    }
   },
   orderBy: {
     deadline: "asc",
@@ -34,6 +54,17 @@ export async function getTaskById(id: string) {
           name: true,
           email: true,
         }
+      },
+      members: {
+        select: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+            }
+          }
+        }
       }
     }
   });
@@ -45,9 +76,25 @@ export async function createTask(
   description: string | null | undefined,
   status: string = "01",
   deadline?: string | Date | null,
-  createdBy?: string
+  createdBy?: string,
+  members?: Array<string> | null | undefined,
 ) {
   const parsedDeadline = deadline ? new Date(deadline) : null;
+
+  let checkUser: any[] = [];
+  if (members && members.length > 0) {
+    for (const email of members) {
+      if (!email || typeof email !== "string") {
+        throw new Error("Email anggota tidak valid");
+      } else {
+        const user = await findUserByEmail(email);
+        if (!user) {
+          throw new Error(`User dengan email '${email}' tidak ditemukan`);
+        }
+        checkUser.push(user?.id);
+      }
+    }
+  }
 
   const create = await prisma.task.create({
     data: {
@@ -57,6 +104,15 @@ export async function createTask(
       deadline: parsedDeadline,
       createdBy,
     },
+  });
+
+  checkUser.push(createdBy);
+
+  await prisma.taskMember.createMany({
+    data: checkUser?.map((id) => ({
+      taskId: create.id,
+      userId: id,
+    })) || [],
   });
   return create;
 }
