@@ -94,8 +94,8 @@ export async function updateTask(req: AuthenticatedRequest, res: Response, next:
       throw new UnauthorizedError("Akses ditolak. Anda tidak memiliki izin untuk mengedit task ini");
     }
 
-    const { title, description, status, deadline } = req.body;
-    await taskService.updateTask(id, title, description, status, deadline);
+    const { title, description, status, deadline, members } = req.body;
+    await taskService.updateTask(id, title, description, status, deadline, members);
 
     res.status(200).json({
       success: true,

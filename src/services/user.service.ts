@@ -6,6 +6,12 @@ import {
   generateRefreshToken,
   verifyRefreshToken,
 } from "../utils/jwt";
+import { removeMemberByEmail } from "./taskMember.service";
+
+interface Member {
+  email: string;
+  name?: string;
+}
 
 export async function findUserByEmail(email: string) {
   return await prisma.user.findUnique({
@@ -141,4 +147,17 @@ export async function logoutUser(refreshTokenInput: string) {
   } catch {
     // Abaikan jika token memang sudah tidak ada
   }
+}
+
+export async function compareOldAndNewMember(oldMember: Member[], newMember: Member[]): Promise<Member[]> {
+  const newEmails = new Set(newMember.map(item => item.email));
+  const oldEmails = new Set(oldMember.map(item => item.email));
+  const addedMembers = newMember.filter(item => !oldEmails.has(item.email));
+  const removedMembers = oldMember.filter(item => !newEmails.has(item.email));
+
+  await Promise.all(
+    removedMembers.map((remove) => removeMemberByEmail(remove.email))
+  );
+
+  return addedMembers;
 }

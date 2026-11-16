@@ -17,7 +17,6 @@ model User {
 
   tasks         Task[]
   refreshTokens RefreshToken[]
-  taskMembers   TaskMember[]
 
   @@map("users")
   @@schema("task_management")
@@ -59,15 +58,14 @@ model Task {
 model TaskMember {
   id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   taskId    String   @map("task_id") @db.Uuid
-  userId    String   @map("user_id") @db.Uuid
+  userId    String?  @map("user_id") @db.Uuid
+  email     String?
   role      String?  @default("member") @db.VarChar(50)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([taskId, userId], map: "idx_task_members_task_user_unique")
-  @@index([userId], map: "idx_task_members_user_id")
   @@map("task_members")
   @@schema("task_management")
 }
