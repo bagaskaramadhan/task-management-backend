@@ -35,7 +35,7 @@ export async function getTaskById(req: AuthenticatedRequest, res: Response, next
       throw new NotFoundError(`Task dengan id '${id}' tidak ditemukan`);
     }
 
-    if (task.userId !== userId) {
+    if (task.createdBy !== userId) {
       throw new UnauthorizedError("Akses ditolak. Anda tidak memiliki izin untuk mengakses task ini");
     }
 
@@ -89,7 +89,7 @@ export async function updateTask(req: AuthenticatedRequest, res: Response, next:
       throw new NotFoundError(`Task dengan id '${id}' tidak ditemukan`);
     }
 
-    if (existingTask.userId !== userId) {
+    if (existingTask.createdBy !== userId) {
       throw new UnauthorizedError("Akses ditolak. Anda tidak memiliki izin untuk mengedit task ini");
     }
 
@@ -119,7 +119,7 @@ export async function deleteTaskById(req: AuthenticatedRequest, res: Response, n
       throw new NotFoundError(`Task dengan id '${id}' tidak ditemukan`);
     }
 
-    if (existingTask.userId !== userId) {
+    if (existingTask.createdBy !== userId) {
       throw new UnauthorizedError("Akses ditolak. Anda tidak memiliki izin untuk menghapus task ini");
     }
 
