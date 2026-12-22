@@ -34,5 +34,13 @@ export const env = {
     refreshSecret: process.env.REFRESH_TOKEN_SECRET || requireEnv('JWT_SECRET'),
     refreshExpiresIn: process.env.REFRESH_TOKEN_EXPIRES_IN || '7d',
   },
+  google: {
+    clientId: process.env.GOOGLE_CLIENT_ID || '',
+    clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
+    redirectUri:
+      process.env.GOOGLE_REDIRECT_URI ||
+      `http://localhost:${Number(process.env.PORT) || 3000}/api/management/users/auth/google/callback`,
+  },
+  frontendUrl: process.env.FRONTEND_URL || '',
   databaseUrl,
 } as const;

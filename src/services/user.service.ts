@@ -1,11 +1,17 @@
 import { prisma } from "../lib/prisma";
 import { hashPassword, comparePassword } from "../utils/password";
-import { ConflictError, UnauthorizedError, NotFoundError } from "../utils/app-error";
+import {
+  ConflictError,
+  UnauthorizedError,
+  NotFoundError,
+  BadRequestError,
+} from "../utils/app-error";
 import {
   generateAccessToken,
   generateRefreshToken,
   verifyRefreshToken,
 } from "../utils/jwt";
+import { env } from "../config/env";
 import { removeMemberByEmail } from "./taskMember.service";
 
 interface Member {
@@ -63,17 +69,7 @@ export async function registerUser(name: string, email: string, rawPassword: str
   return newUser;
 }
 
-export async function loginUser(email: string, rawPassword: string) {
-  const user = await findUserByEmail(email);
-  if (!user) {
-    throw new UnauthorizedError("Email atau password salah");
-  }
-
-  const isPasswordValid = await comparePassword(rawPassword, user.password);
-  if (!isPasswordValid) {
-    throw new UnauthorizedError("Email atau password salah");
-  }
-
+async function issueAuthTokens(user: { id: string; name: string; email: string }) {
   const tokenPayload = {
     userId: user.id,
     email: user.email,
@@ -103,6 +99,24 @@ export async function loginUser(email: string, rawPassword: string) {
     accessToken,
     refreshToken,
   };
+}
+
+export async function loginUser(email: string, rawPassword: string) {
+  const user = await findUserByEmail(email);
+  if (!user) {
+    throw new UnauthorizedError("Email atau password salah");
+  }
+
+  if (!user.password) {
+    throw new UnauthorizedError("Akun ini terdaftar menggunakan Google. Silakan login dengan Google");
+  }
+
+  const isPasswordValid = await comparePassword(rawPassword, user.password);
+  if (!isPasswordValid) {
+    throw new UnauthorizedError("Email atau password salah");
+  }
+
+  return await issueAuthTokens(user);
 }
 
 export async function refreshAccessToken(refreshTokenInput: string) {
@@ -147,6 +161,147 @@ export async function logoutUser(refreshTokenInput: string) {
   } catch {
     // Abaikan jika token memang sudah tidak ada
   }
+}
+
+function ensureGoogleOAuthConfig() {
+  if (!env.google.clientId || !env.google.clientSecret) {
+    throw new BadRequestError(
+      "Konfigurasi Google OAuth belum lengkap (GOOGLE_CLIENT_ID dan GOOGLE_CLIENT_SECRET wajib diisi)"
+    );
+  }
+}
+
+export function getGoogleAuthUrl(): string {
+  ensureGoogleOAuthConfig();
+
+  const params = new URLSearchParams({
+    client_id: env.google.clientId,
+    redirect_uri: env.google.redirectUri,
+    response_type: "code",
+    scope: "openid email profile",
+    access_type: "offline",
+    prompt: "consent",
+  });
+
+  return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
+}
+
+async function findOrCreateGoogleUser(profile: {
+  googleId: string;
+  email: string;
+  name: string;
+}) {
+  const normalizedEmail = profile.email.trim().toLowerCase();
+
+  let user = await prisma.user.findFirst({
+    where: {
+      OR: [{ googleId: profile.googleId }, { email: normalizedEmail }],
+    },
+  });
+
+  if (!user) {
+    user = await prisma.user.create({
+      data: {
+        name: profile.name || normalizedEmail.split("@")[0],
+        email: normalizedEmail,
+        googleId: profile.googleId,
+        provider: "google",
+      },
+    });
+  } else if (!user.googleId) {
+    user = await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        googleId: profile.googleId,
+      },
+    });
+  }
+
+  return await issueAuthTokens(user);
+}
+
+export async function loginWithGoogleCode(code: string) {
+  ensureGoogleOAuthConfig();
+
+  const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      code,
+      client_id: env.google.clientId,
+      client_secret: env.google.clientSecret,
+      redirect_uri: env.google.redirectUri,
+      grant_type: "authorization_code",
+    }),
+  });
+
+  if (!tokenResponse.ok) {
+    throw new UnauthorizedError("Gagal menukar authorization code dengan token Google");
+  }
+
+  const tokenData = (await tokenResponse.json()) as { access_token?: string };
+  if (!tokenData.access_token) {
+    throw new UnauthorizedError("Access token Google tidak ditemukan");
+  }
+
+  const userInfoResponse = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+    headers: { Authorization: `Bearer ${tokenData.access_token}` },
+  });
+
+  if (!userInfoResponse.ok) {
+    throw new UnauthorizedError("Gagal mengambil profil user dari Google");
+  }
+
+  const googleUser = (await userInfoResponse.json()) as {
+    sub?: string;
+    email?: string;
+    name?: string;
+  };
+
+  if (!googleUser.sub || !googleUser.email) {
+    throw new UnauthorizedError("Data profil Google tidak lengkap");
+  }
+
+  return await findOrCreateGoogleUser({
+    googleId: googleUser.sub,
+    email: googleUser.email,
+    name: googleUser.name || googleUser.email.split("@")[0],
+  });
+}
+
+export async function loginWithGoogleIdToken(idToken: string) {
+  if (!env.google.clientId) {
+    throw new BadRequestError("GOOGLE_CLIENT_ID belum dikonfigurasi");
+  }
+
+  const response = await fetch(
+    `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`
+  );
+
+  if (!response.ok) {
+    throw new UnauthorizedError("Google ID token tidak valid atau telah kedaluwarsa");
+  }
+
+  const payload = (await response.json()) as {
+    aud?: string;
+    sub?: string;
+    email?: string;
+    name?: string;
+  };
+
+  if (payload.aud !== env.google.clientId) {
+    throw new UnauthorizedError("Google ID token tidak sesuai dengan client ID aplikasi");
+  }
+
+  if (!payload.sub || !payload.email) {
+    throw new UnauthorizedError("Data profil pada Google ID token tidak lengkap");
+  }
+
+  return await findOrCreateGoogleUser({
+    googleId: payload.sub,
+    email: payload.email,
+    name: payload.name || payload.email.split("@")[0],
+  });
 }
 
 export async function compareOldAndNewMember(oldMember: Member[], newMember: Member[]): Promise<Member[]> {

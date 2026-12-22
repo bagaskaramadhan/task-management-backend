@@ -11,11 +11,13 @@ model User {
   id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name      String   @db.VarChar(100)
   email     String   @unique @db.VarChar(150)
-  password  String   @db.VarChar(255)
+  password  String?  @db.VarChar(255)
+  googleId  String?  @unique @map("google_id") @db.VarChar(255)
+  provider  String   @default("local") @db.VarChar(50)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  tasks         Task[]
+  projects      Project[]
   refreshTokens RefreshToken[]
 
   @@map("users")
@@ -35,9 +37,9 @@ model RefreshToken {
   @@schema("task_management")
 }
 
-model Task {
+model Project {
   id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  title       String    @db.VarChar(255)
+  projectName String    @map("project_name") @db.VarChar(255)
   description String?
   status      String?   @default("pending") @db.VarChar(10)
   deadline    DateTime? @db.Date
@@ -47,25 +49,48 @@ model Task {
   createdBy String? @map("created_by") @db.Uuid
   user      User?   @relation(fields: [createdBy], references: [id], onDelete: SetNull)
 
-  members TaskMember[]
+  members   ProjectMember[]
+  taskLists TaskList[]
 
-  @@index([status], map: "idx_tasks_status")
-  @@index([createdBy], map: "idx_tasks_created_by")
-  @@map("tasks")
+  @@index([status], map: "idx_project_status")
+  @@index([createdBy], map: "idx_project_created_by")
+  @@map("project")
   @@schema("task_management")
 }
 
-model TaskMember {
+model ProjectMember {
   id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  taskId    String   @map("task_id") @db.Uuid
+  projectId String   @map("project_id") @db.Uuid
   userId    String?  @map("user_id") @db.Uuid
   email     String?
   role      String?  @default("member") @db.VarChar(50)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  project   Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  taskLists TaskList[]
 
-  @@unique([taskId, userId], map: "idx_task_members_task_user_unique")
-  @@map("task_members")
+  @@unique([projectId, userId], map: "idx_project_member_project_user_unique")
+  @@map("project_member")
+  @@schema("task_management")
+}
+
+model TaskList {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId   String    @map("project_id") @db.Uuid
+  memberId    String?   @map("member_id") @db.Uuid
+  title       String    @db.VarChar(255)
+  description String?
+  status      String?   @default("pending") @db.VarChar(20)
+  deadline    DateTime? @db.Date
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  project Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  member  ProjectMember? @relation(fields: [memberId], references: [id], onDelete: SetNull)
+
+  @@index([projectId], map: "idx_task_list_project_id")
+  @@index([memberId], map: "idx_task_list_member_id")
+  @@index([status], map: "idx_task_list_status")
+  @@map("task_list")
   @@schema("task_management")
 }

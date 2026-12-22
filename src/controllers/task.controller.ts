@@ -3,6 +3,7 @@ import * as taskService from "../services/task.service";
 import { NotFoundError, BadRequestError, UnauthorizedError } from "../utils/app-error";
 import { AuthenticatedRequest } from "../middlewares/auth.middleware";
 import { getTaskMemberByUserId } from "../services/taskMember.service";
+import { getUserProfile } from "../services/user.service";
 
 export async function getTasks(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   try {
@@ -11,7 +12,9 @@ export async function getTasks(req: AuthenticatedRequest, res: Response, next: N
       throw new UnauthorizedError("User belum terautentikasi");
     }
 
-    const tasks = await taskService.getAllTasks(userId);
+    const emailMember = await getUserProfile(userId)
+
+    const tasks = await taskService.getAllTasks(userId, emailMember.email);
     res.status(200).json({
       success: true,
       message: "Berhasil mengambil data task",
@@ -52,7 +55,7 @@ export async function getTaskById(req: AuthenticatedRequest, res: Response, next
 
 export async function createTask(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   try {
-    const { title, description, deadline, status = "01", members } = req.body;
+    const { title, description, deadline, status = "01", members, taskList } = req.body;
     const userId = req.user?.userId;
     if (!userId) {
       throw new UnauthorizedError("User belum terautentikasi");
@@ -66,7 +69,7 @@ export async function createTask(req: AuthenticatedRequest, res: Response, next:
       throw new BadRequestError("Format deadline tidak valid. Gunakan format YYYY-MM-DD");
     }
 
-    await taskService.createTask(title.trim(), description, status, deadline, userId, members);
+    await taskService.createTask(title.trim(), description, status, deadline, userId, members, taskList);
     res.status(201).json({
       success: true,
       message: "Berhasil membuat task baru",

@@ -1,4 +1,5 @@
 import { prisma } from "../lib/prisma";
+import { createTaskList } from "./taskList.service";
 import { compareOldAndNewMember, findUserByEmail } from "./user.service";
 
 interface TaskMemberRaw {
@@ -19,40 +20,41 @@ interface TaskWithMembersRaw {
   members: TaskMemberRaw[];
 }
 
-export async function getAllTasks(createdBy: string) {
+export async function getAllTasks(createdBy: string, emailMember: string) {
   const result = await prisma.$queryRaw<TaskWithMembersRaw[]>`
     SELECT
-      t.id,
-      t.title,
-      t.description,
-      t.status,
-      t.deadline,
-      t.created_by AS "createdBy",
+      p.id,
+      p.project_name AS "projectName",
+      p.description,
+      p.status,
+      p.deadline,
+      p.created_by AS "createdBy",
       COALESCE(
         json_agg(
           json_build_object(
-            'id', tm.id,
-            'userId', tm.user_id,
+            'id', pm.id,
+            'userId', pm.user_id,
             'name', u.name,
-            'email', COALESCE(u.email, tm.email),
-            'role', tm.role
+            'email', COALESCE(u.email, pm.email),
+            'role', pm.role
           )
-        ) FILTER (WHERE tm.id IS NOT NULL),
+        ) FILTER (WHERE pm.id IS NOT NULL),
         '[]'::json
       ) AS members
-    FROM task_management.tasks t
-    LEFT JOIN task_management.task_members tm ON tm.task_id = t.id
-    LEFT JOIN task_management.users u ON u.id = tm.user_id
+    FROM task_management.project p
+    LEFT JOIN task_management.project_member pm ON pm.project_id  = p.id
+    LEFT JOIN task_management.users u ON u.id = pm.user_id
     WHERE
-      t.created_by = ${createdBy}
+      p.created_by = ${createdBy}
       OR EXISTS (
         SELECT 1
-        FROM task_management.task_members tm2
-        WHERE tm2.task_id = t.id
-          AND tm2.user_id = ${createdBy}
+        FROM task_management.project_member pm2
+        WHERE pm2.project_id = p.id
+          AND pm2.user_id = ${createdBy}
+          OR pm2.email = ${emailMember}
       )
-    GROUP BY t.id
-    ORDER BY t.deadline ASC
+    GROUP BY p.id
+    ORDER BY p.deadline asc
   `;
   return result;
 }
@@ -60,12 +62,12 @@ export async function getAllTasks(createdBy: string) {
 export async function getTaskById(id: string) {
   const result = await prisma.$queryRaw`
   SELECT
-    t.id,
-    t.title,
-    t.description,
-    t.status,
-    t.deadline,
-    t.created_by AS "createdBy",
+    p.id,
+    p.project_name AS "projectName",
+    p.description,
+    p.status,
+    p.deadline,
+    p.created_by AS "createdBy",
     CASE
       WHEN creator.id IS NOT NULL THEN json_build_object(
         'name', creator.name,
@@ -76,23 +78,23 @@ export async function getTaskById(id: string) {
     COALESCE(
       json_agg(
         json_build_object(
-          'id', tm.id,
-          'userId', tm.user_id,
+          'id', pm.id,
+          'userId', pm.user_id,
           'name', u.name,
-          'email', COALESCE(u.email, tm.email),
-          'role', tm.role
+          'email', COALESCE(u.email, pm.email),
+          'role', pm.role
         )
-      ) FILTER (WHERE tm.id IS NOT NULL),
+      ) FILTER (WHERE pm.id IS NOT NULL),
       '[]'::json
     ) AS members
-  FROM task_management.tasks t
-  LEFT JOIN task_management.users creator ON creator.id = t.created_by
-  LEFT JOIN task_management.task_members tm ON tm.task_id = t.id
-  LEFT JOIN task_management.users u ON u.id = tm.user_id
-  WHERE t.id = ${id}::uuid
-  GROUP BY t.id, creator.id, creator.name, creator.email;
+  FROM task_management.project p
+  LEFT JOIN task_management.users creator ON creator.id = p.created_by
+  LEFT JOIN task_management.project_member pm ON pm.project_id = p.id
+  LEFT JOIN task_management.users u ON u.id = pm.user_id
+  WHERE p.id = ${id}::uuid
+  GROUP BY p.id, creator.id, creator.name, creator.email;
 `;
-  return result[0];
+  return (result as any[])[0];
 }
 
 export async function createTask(
@@ -102,6 +104,7 @@ export async function createTask(
   deadline?: string | Date | null,
   createdBy?: string,
   members?: Array<string> | null | undefined,
+  taskList?: Array<string> | null | undefined,
 ) {
   const parsedDeadline = deadline ? new Date(deadline) : null;
 
@@ -124,26 +127,40 @@ export async function createTask(
   checkUser.push({ userId: createdBy, email: null });
 
   const result = await prisma.$transaction(async (trx) => {
-    const create = await prisma.task.create({
+    const create = await trx.project.create({
       data: {
-        title,
+        projectName: title,
         description,
         status,
         deadline: parsedDeadline,
         createdBy,
       },
     });
-    if (members !== undefined) {
-      if (checkUser.length > 0) {
-        await trx.taskMember.createMany({
-          data: checkUser.map((item) => ({
-            taskId: create.id,
-            userId: item.userId,
-            email: item.email
-          })),
-        });
-      }
+
+    if (taskList && taskList.length > 0) {
+      await createTaskList(create.id, taskList);
     }
+
+    console.log(taskList);
+    // if (members !== undefined) {
+    //   if (checkUser.length > 0) {
+    //     await trx.projectMember.createMany({
+    //       data: checkUser.map((item) => ({
+    //         projectId: create.id,
+    //         userId: item.userId,
+    //         email: item.email
+    //       })),
+    //     });
+    //     await createTaskList(create.id, )
+    //   }
+    // } else {
+    //   await trx.projectMember.create({
+    //     data: {
+    //       projectId: create.id,
+    //       userId: createdBy,
+    //     },
+    //   })
+    // }
   });
   return result;
 }
@@ -159,12 +176,12 @@ export async function updateTask(
   const parsedDeadline = deadline ? new Date(deadline) : null;
 
   const getOldMembers = await getTaskById(id);
-  let oldMember:string[] = [];
-  for (const memberEmail of getOldMembers?.members){
-    oldMember.push({userId: memberEmail.userId, email: memberEmail.email})
+  let oldMember: any[] = [];
+  for (const memberEmail of getOldMembers?.members || []) {
+    oldMember.push({ userId: memberEmail.userId, email: memberEmail.email });
   }
 
-  let checkUser: string[] = [];
+  let checkUser: any[] = [];
   if (members && members.length > 0) {
     for (const email of members) {
       if (!email || typeof email !== "string") {
@@ -180,13 +197,13 @@ export async function updateTask(
     }
   }
 
-  const newMember = await compareOldAndNewMember(oldMember, checkUser)
+  const newMember = await compareOldAndNewMember(oldMember, checkUser);
 
   const result = await prisma.$transaction(async (trx) => {
-    await trx.task.update({
+    await trx.project.update({
       where: { id },
       data: {
-        title,
+        projectName: title,
         description,
         status,
         deadline: parsedDeadline,
@@ -195,9 +212,9 @@ export async function updateTask(
 
     if (members !== undefined) {
       if (newMember.length > 0) {
-        await trx.taskMember.createMany({
-          data: newMember.map((item) => ({
-            taskId: id,
+        await trx.projectMember.createMany({
+          data: newMember.map((item: any) => ({
+            projectId: id,
             userId: item?.userId,
             email: item.email
           })),
@@ -210,7 +227,7 @@ export async function updateTask(
 }
 
 export async function deleteTaskById(id: string) {
-  return await prisma.task.delete({
+  return await prisma.project.delete({
     where: { id },
   });
 }
