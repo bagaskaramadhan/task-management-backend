@@ -8,7 +8,10 @@ const port = process.env.DB_PORT || "5432";
 const database = process.env.DB_NAME || "taskmanagement_db";
 const schema = process.env.DB_SCHEMA || "task_management";
 
-const databaseUrl = process.env.DATABASE_URL
+const databaseUrl =
+  process.env.DIRECT_URL ||
+  process.env.DATABASE_URL ||
+  `postgresql://${user}:${password}@${host}:${port}/${database}?schema=${schema}`;
 
 export default defineConfig({
   schema: "prisma/schema.prisma",
