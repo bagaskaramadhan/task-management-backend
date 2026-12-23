@@ -28,9 +28,14 @@ export function errorHandler(
           message: "Data tidak ditemukan",
         });
       default:
+        console.error("Prisma Error:", err.code, err.message);
         return res.status(400).json({
           success: false,
           message: "Terjadi kesalahan pada operasi database",
+          ...(process.env.NODE_ENV === "development" && {
+            code: err.code,
+            detail: err.message,
+          }),
         });
     }
   }
