@@ -44,3 +44,5 @@ export const env = {
   frontendUrl: process.env.FRONTEND_URL || '',
   databaseUrl,
 } as const;
+
+// testing
