@@ -12,9 +12,10 @@ export async function getTasks(req: AuthenticatedRequest, res: Response, next: N
       throw new UnauthorizedError("User belum terautentikasi");
     }
 
-    const emailMember = await getUserProfile(userId)
+    const projectId = typeof req.query.projectId === "string" ? req.query.projectId : undefined;
+    const emailMember = await getUserProfile(userId);
 
-    const tasks = await taskService.getAllTasks(userId, emailMember.email);
+    const tasks = await taskService.getAllTasks(userId, emailMember.email, projectId);
     res.status(200).json({
       success: true,
       message: "Berhasil mengambil data task",
@@ -29,17 +30,22 @@ export async function getTaskById(req: AuthenticatedRequest, res: Response, next
   try {
     const id = req.params.id as string;
     const userId = req.user?.userId;
-    const userIdTask = await getTaskMemberByUserId(id, userId as string);
+    if (!userId) {
+      throw new UnauthorizedError("User belum terautentikasi");
+    }
+
     const task = await taskService.getTaskById(id);
     if (!task) {
       throw new NotFoundError(`Task dengan id '${id}' tidak ditemukan`);
     }
 
-    if (!userId) {
-      throw new UnauthorizedError("User belum terautentikasi");
-    }
-    
-    if (!userIdTask) {
+    const isProjectMember = await getTaskMemberByUserId(task.projectId, userId);
+    const hasAccess =
+      task.createdBy === userId ||
+      task.project.createdBy === userId ||
+      Boolean(isProjectMember);
+
+    if (!hasAccess) {
       throw new UnauthorizedError("Akses ditolak. Anda tidak memiliki izin untuk mengakses task ini");
     }
 
@@ -55,10 +61,22 @@ export async function getTaskById(req: AuthenticatedRequest, res: Response, next
 
 export async function createTask(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   try {
-    const { title, description, deadline, status = "01", members, taskList } = req.body;
+    const {
+      projectId,
+      title,
+      description,
+      deadline,
+      status = "0",
+      priority = "medium",
+      memberId,
+    } = req.body;
     const userId = req.user?.userId;
     if (!userId) {
       throw new UnauthorizedError("User belum terautentikasi");
+    }
+
+    if (!projectId || typeof projectId !== "string" || !projectId.trim()) {
+      throw new BadRequestError("projectId wajib diisi");
     }
 
     if (!title || typeof title !== "string" || !title.trim()) {
@@ -69,10 +87,20 @@ export async function createTask(req: AuthenticatedRequest, res: Response, next:
       throw new BadRequestError("Format deadline tidak valid. Gunakan format YYYY-MM-DD");
     }
 
-    await taskService.createTask(title.trim(), description, status, deadline, userId, members, taskList);
+    const createdTask = await taskService.createTask(
+      projectId.trim(),
+      title.trim(),
+      description,
+      status,
+      deadline,
+      userId,
+      priority,
+      memberId
+    );
     res.status(201).json({
       success: true,
       message: "Berhasil membuat task baru",
+      data: createdTask,
     });
   } catch (error) {
     next(error);
@@ -93,16 +121,28 @@ export async function updateTask(req: AuthenticatedRequest, res: Response, next:
       throw new NotFoundError(`Task dengan id '${id}' tidak ditemukan`);
     }
 
-    if (existingTask.createdBy !== userId) {
+    if (existingTask.createdBy !== userId && existingTask.project.createdBy !== userId) {
       throw new UnauthorizedError("Akses ditolak. Anda tidak memiliki izin untuk mengedit task ini");
     }
 
-    const { title, description, status, deadline, members } = req.body;
-    await taskService.updateTask(id, title, description, status, deadline, members);
+    const { title, description, status, priority, deadline, memberId } = req.body;
+    if (deadline && isNaN(Date.parse(deadline))) {
+      throw new BadRequestError("Format deadline tidak valid. Gunakan format YYYY-MM-DD");
+    }
+
+    const updatedTask = await taskService.updateTask(id, {
+      title: typeof title === "string" ? title.trim() : undefined,
+      description,
+      status,
+      priority,
+      deadline,
+      memberId,
+    });
 
     res.status(200).json({
       success: true,
       message: "Berhasil mengupdate task",
+      data: updatedTask,
     });
   } catch (error) {
     next(error);
@@ -123,7 +163,7 @@ export async function deleteTaskById(req: AuthenticatedRequest, res: Response, n
       throw new NotFoundError(`Task dengan id '${id}' tidak ditemukan`);
     }
 
-    if (existingTask.createdBy !== userId) {
+    if (existingTask.createdBy !== userId && existingTask.project.createdBy !== userId) {
       throw new UnauthorizedError("Akses ditolak. Anda tidak memiliki izin untuk menghapus task ini");
     }
 

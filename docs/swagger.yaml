@@ -1,0 +1,660 @@
+openapi: 3.0.3
+info:
+  title: Task Management Backend API
+  version: 1.0.0
+  description: Dokumentasi API untuk Task Management Backend (Users, Tasks, dan Projects).
+
+servers:
+  - url: http://localhost:3000
+    description: Local Development Server
+  - url: https://task-management-backend.bagaskaramadhan.workers.dev
+    description: Cloudflare Workers Production
+
+tags:
+  - name: Users
+    description: Registrasi, autentikasi, Google OAuth, dan profil user
+  - name: Tasks
+    description: Manajemen task beserta anggota (memerlukan Bearer JWT)
+  - name: Projects
+    description: Manajemen project (memerlukan Bearer JWT)
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    ApiSuccess:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+          example: Operasi berhasil
+
+    ApiError:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+          example: Terjadi kesalahan
+
+    UserSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: Bujang
+        email:
+          type: string
+          format: email
+          example: lihao@yopmail.com
+
+    UserProfile:
+      allOf:
+        - $ref: "#/components/schemas/UserSummary"
+        - type: object
+          properties:
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+
+    AuthTokensData:
+      type: object
+      properties:
+        user:
+          $ref: "#/components/schemas/UserSummary"
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+
+    MemberItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+          nullable: true
+        name:
+          type: string
+          nullable: true
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          example: member
+
+    TaskItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+          example: ce7df07d-2a28-4f57-875d-97c06e9aca88
+        memberId:
+          type: string
+          format: uuid
+          nullable: true
+        createdBy:
+          type: string
+          format: uuid
+          nullable: true
+        title:
+          type: string
+          example: Task 1 KeMeM
+        description:
+          type: string
+          nullable: true
+          example: Membuat Postman Collection dan Swagger Cuaks
+        status:
+          type: string
+          example: "0"
+        priority:
+          type: string
+          example: medium
+        deadline:
+          type: string
+          format: date
+          nullable: true
+          example: "2026-12-31"
+
+paths:
+  /api/management/users/register:
+    post:
+      tags: [Users]
+      summary: Register user baru
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, password]
+              properties:
+                name:
+                  type: string
+                  example: Bujang
+                email:
+                  type: string
+                  format: email
+                  example: lihao@yopmail.com
+                password:
+                  type: string
+                  minLength: 6
+                  example: P@ssw0rd
+      responses:
+        "201":
+          description: Registrasi user berhasil
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiSuccess"
+        "400":
+          description: Validasi input gagal
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: Email sudah terdaftar
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /api/management/users/login:
+    post:
+      tags: [Users]
+      summary: Login user dengan email dan password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: lihao@yopmail.com
+                password:
+                  type: string
+                  example: P@ssw0rd
+      responses:
+        "200":
+          description: Login berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: Login berhasil
+                  data:
+                    $ref: "#/components/schemas/AuthTokensData"
+        "401":
+          description: Email atau password salah
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /api/management/users/refresh-token:
+    post:
+      tags: [Users]
+      summary: Perbarui access token menggunakan refresh token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken:
+                  type: string
+      responses:
+        "200":
+          description: Access token berhasil diperbarui
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: Access token berhasil diperbarui
+                  data:
+                    $ref: "#/components/schemas/AuthTokensData"
+        "400":
+          description: Refresh token tidak disertakan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Refresh token tidak valid atau kedaluwarsa
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /api/management/users/logout:
+    post:
+      tags: [Users]
+      summary: Logout user dan hapus refresh token
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refreshToken:
+                  type: string
+      responses:
+        "200":
+          description: Logout berhasil
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiSuccess"
+
+  /api/management/users/auth/google:
+    get:
+      tags: [Users]
+      summary: Redirect ke halaman login Google OAuth
+      responses:
+        "302":
+          description: Redirect ke Google OAuth consent screen
+    post:
+      tags: [Users]
+      summary: Login menggunakan Google ID Token (credential)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                idToken:
+                  type: string
+                credential:
+                  type: string
+              description: Sertakan salah satu dari idToken atau credential
+      responses:
+        "200":
+          description: Login dengan Google berhasil
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: Login dengan Google berhasil
+                  data:
+                    $ref: "#/components/schemas/AuthTokensData"
+        "400":
+          description: Google ID token tidak disertakan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /api/management/users/auth/google/callback:
+    get:
+      tags: [Users]
+      summary: Callback OAuth Google
+      parameters:
+        - name: code
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [json]
+          description: Gunakan format=json untuk mengembalikan JSON alih-alih redirect ke FRONTEND_URL
+      responses:
+        "200":
+          description: Login dengan Google berhasil (JSON)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                  data:
+                    $ref: "#/components/schemas/AuthTokensData"
+        "302":
+          description: Redirect ke FRONTEND_URL/auth/callback dengan accessToken dan refreshToken
+        "400":
+          description: Authorization code Google tidak ditemukan
+
+  /api/management/users/me:
+    get:
+      tags: [Users]
+      summary: Ambil profil user yang sedang login
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Berhasil mengambil profil user
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: Berhasil mengambil profil user
+                  data:
+                    $ref: "#/components/schemas/UserProfile"
+        "401":
+          description: User belum terautentikasi
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /api/management/tasks:
+    get:
+      tags: [Tasks]
+      summary: Ambil semua task milik user atau di mana user menjadi member
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Berhasil mengambil data task
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: Berhasil mengambil data task
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TaskItem"
+        "401":
+          description: User belum terautentikasi
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+    post:
+      tags: [Tasks]
+      summary: Buat task baru di dalam project
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [projectId, title]
+              properties:
+                projectId:
+                  type: string
+                  format: uuid
+                  example: ce7df07d-2a28-4f57-875d-97c06e9aca88
+                title:
+                  type: string
+                  example: Task 1 KeMeM
+                description:
+                  type: string
+                  nullable: true
+                  example: Membuat Postman Collection dan Swagger Cuaks
+                status:
+                  type: string
+                  default: "0"
+                  example: "0"
+                priority:
+                  type: string
+                  default: medium
+                  example: medium
+                deadline:
+                  type: string
+                  format: date
+                  nullable: true
+                  example: "2026-12-31"
+                memberId:
+                  type: string
+                  format: uuid
+                  nullable: true
+      responses:
+        "201":
+          description: Berhasil membuat task baru
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiSuccess"
+        "400":
+          description: Title wajib diisi atau format deadline tidak valid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: User belum terautentikasi
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+
+  /api/management/tasks/{id}:
+    get:
+      tags: [Tasks]
+      summary: Ambil detail task berdasarkan ID
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Berhasil mengambil detail task
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: Berhasil mengambil detail task
+                  data:
+                    $ref: "#/components/schemas/TaskItem"
+        "401":
+          description: User belum terautentikasi atau tidak memiliki akses
+        "404":
+          description: Task tidak ditemukan
+
+    put:
+      tags: [Tasks]
+      summary: Update task berdasarkan ID (hanya pembuat task)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                  example: Task 1 KeMeM
+                description:
+                  type: string
+                  nullable: true
+                status:
+                  type: string
+                  example: "0"
+                priority:
+                  type: string
+                  example: medium
+                deadline:
+                  type: string
+                  format: date
+                  nullable: true
+                  example: "2027-01-15"
+                memberId:
+                  type: string
+                  format: uuid
+                  nullable: true
+      responses:
+        "200":
+          description: Berhasil mengupdate task
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiSuccess"
+        "401":
+          description: User belum terautentikasi atau bukan pembuat task
+        "404":
+          description: Task tidak ditemukan
+
+    delete:
+      tags: [Tasks]
+      summary: Hapus task berdasarkan ID (hanya pembuat task)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Berhasil menghapus task
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiSuccess"
+        "401":
+          description: User belum terautentikasi atau bukan pembuat task
+        "404":
+          description: Task tidak ditemukan
+
+  /api/management/projects:
+    get:
+      tags: [Projects]
+      summary: Ambil semua project milik user atau di mana user menjadi member
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Berhasil mengambil data project
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: Berhasil mengambil data project
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TaskItem"
+        "401":
+          description: User belum terautentikasi
+
+    post:
+      tags: [Projects]
+      summary: Buat project baru
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [projectName]
+              properties:
+                projectName:
+                  type: string
+                  example: Task Management App
+                description:
+                  type: string
+                  nullable: true
+                  example: Project pengelolaan task tim
+      responses:
+        "201":
+          description: Project berhasil dibuat
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiSuccess"
+        "401":
+          description: User belum terautentikasi
